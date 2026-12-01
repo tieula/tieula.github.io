@@ -123,7 +123,7 @@
       box-shadow: 0 4px 12px rgba(0,0,0,0.2); opacity: 0; transition: 0.25s; pointer-events: none; z-index: 999;
     }
     .toast.show { opacity: 1; }
-.copyright-box { display: none !important; }
+    .copyright-box { display: none !important; }
   </style>
 </head>
 <body>
@@ -173,7 +173,7 @@
           <button class="tool-btn" data-tool="battery"><span class="tool-icon">🔋</span>Nguồn (1 pin)</button>
           <button class="tool-btn" data-tool="battery_pack"><span class="tool-icon">🪫</span>Bộ nguồn</button>
           <button class="tool-btn" data-tool="resistor"><span class="tool-icon">▭</span>Điện trở (R)</button>
-          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭</span>&nbsp;Biến trở</button>
+          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭</span> Biến trở</button>
           <button class="tool-btn" data-tool="capacitor"><span class="tool-icon">⏸️</span>Tụ điện (C)</button>
           <button class="tool-btn" data-tool="inductor"><span class="tool-icon">➿</span>Cuộn cảm (L)</button>
           <button class="tool-btn" data-tool="bulb"><span class="tool-icon">⊗</span>Bóng đèn</button>
@@ -222,7 +222,7 @@
         </div>
         <div class="prop-row">
           <label>Độ dày (px):</label>
-          <input type="number" id="propWidth" value="2" min="1" max="8">
+          <input type="number" id="propWidth" value="1" min="1" max="8">
         </div>
       </div>
 
@@ -246,7 +246,7 @@
       <div class="prop-section">
         <div class="prop-group-title">Cài đặt Lưới & Xuất ảnh</div>
         <label class="checkbox-row">
-          <input type="checkbox" id="optSnap" checked> Bắt dính lưới (10px)
+          <input type="checkbox" id="optSnap"> Bắt dính lưới (10px)
         </label>
         <label class="checkbox-row">
           <input type="checkbox" id="optShowGrid" checked> Hiển thị lưới tọa độ
@@ -327,7 +327,7 @@
         saveHistory();
         s.color = propColor.value;
         s.dashed = propDashed.value === 'true';
-        s.width = parseInt(propWidth.value) || 2;
+        s.width = parseInt(propWidth.value) || 1;
         if (s.type === 'text') {
           s.text = propText.value;
           s.hasArrow = propVectorArrow.checked;
@@ -846,7 +846,7 @@
           text: propText.value || 'A',
           hasArrow: propVectorArrow.checked,
           color: propColor.value,
-          width: parseInt(propWidth.value) || 2,
+          width: parseInt(propWidth.value) || 1,
           dashed: false
         };
         shapes.push(obj);
@@ -873,7 +873,7 @@
         render({
           type: currentTool, x1: startX, y1: startY, x2: currX, y2: currY,
           color: propColor.value,
-          width: parseInt(propWidth.value) || 2,
+          width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         });
       } else if (selectedId) {
@@ -903,7 +903,7 @@
           type: currentTool,
           x1: startX, y1: startY, x2: endX, y2: endY,
           color: propColor.value,
-          width: parseInt(propWidth.value) || 2,
+          width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         };
         shapes.push(obj);
