@@ -131,6 +131,7 @@
           <button class="tool-btn" data-tool="text"><span class="tool-icon">🔤</span>Nhãn / Vector</button>
           <button class="tool-btn" data-tool="dot"><span class="tool-icon">⚫</span>Nút / Điểm</button>
           <button class="tool-btn" data-tool="arc"><span class="tool-icon">📐</span>Cung góc α</button>
+          <button class="tool-btn" data-tool="arc_arrow"><span class="tool-icon">↪️</span>Cung mũi tên</button>
         </div>
       </div>
 
@@ -419,7 +420,7 @@
       c.restore();
     }
 
-    // ================= MAIN SHAPE RENDERER (24 SHAPES) =================
+    // ================= MAIN SHAPE RENDERER (25 SHAPES) =================
 
     function drawShape(c, s) {
       c.save();
@@ -455,12 +456,28 @@
           break;
 
         case 'arc':
+        case 'arc_arrow':
           const rArc = Math.max(12, len);
           const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.abs(angle);
           const startA = (s.arcSpan !== undefined) ? angle : Math.min(0, angle);
+          const endA = startA + span;
           c.beginPath();
-          c.arc(s.x1, s.y1, rArc, startA, startA + span);
+          c.arc(s.x1, s.y1, rArc, startA, endA);
           c.stroke();
+
+          if (s.type === 'arc_arrow' && span > 0.05) {
+            const tipX = s.x1 + rArc * Math.cos(endA);
+            const tipY = s.y1 + rArc * Math.sin(endA);
+            const tangentAngle = endA + Math.PI / 2;
+            drawArrowHead(
+              c,
+              tipX - 10 * Math.cos(tangentAngle),
+              tipY - 10 * Math.sin(tangentAngle),
+              tipX,
+              tipY,
+              10 + s.width * 1.5
+            );
+          }
           break;
 
         case 'wall':
@@ -744,7 +761,7 @@
       if (s.type === 'text' || s.type === 'dot') {
         return { minX: s.x1 - 12, minY: s.y1 - 22, maxX: s.x1 + 35, maxY: s.y1 + 12 };
       }
-      if (s.type === 'pulley' || s.type === 'arc') {
+      if (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') {
         const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
         return { minX: s.x1 - r, minY: s.y1 - r, maxX: s.x1 + r, maxY: s.y1 + r };
       }
@@ -768,7 +785,7 @@
           const r = s.rot || 0;
           hx = cx + 32 * Math.cos(r);
           hy = cy + 32 * Math.sin(r);
-        } else if (s.type === 'arc' || s.type === 'pulley') {
+        } else if (s.type === 'arc' || s.type === 'arc_arrow' || s.type === 'pulley') {
           cx = s.x1; cy = s.y1;
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
           const len = Math.max(24, Math.hypot(dx, dy));
@@ -887,7 +904,7 @@
           if (lx >= -5 && lx <= 55 && ly >= -24 && ly <= 10) return s;
         } else if (s.type === 'dot') {
           if (Math.hypot(mx - s.x1, my - s.y1) < 10) return s;
-        } else if (s.type === 'pulley' || s.type === 'arc') {
+        } else if (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') {
           const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
           if (Math.abs(Math.hypot(mx - s.x1, my - s.y1) - r) < 10 || Math.hypot(mx - s.x1, my - s.y1) < 10) return s;
         } else if (s.type === 'axes' || s.type === 'incline') {
@@ -1082,7 +1099,7 @@
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         };
-        if (currentTool === 'arc') {
+        if (currentTool === 'arc' || currentTool === 'arc_arrow') {
           const a = Math.atan2(endY - startY, endX - startX);
           const dist = Math.hypot(endX - startX, endY - startY);
           obj.arcSpan = Math.abs(a);
@@ -1178,7 +1195,7 @@
       if (document.getElementById('optAutoCrop').checked && shapes.length > 0) {
         minX = Infinity; minY = Infinity; maxX = -Infinity; maxY = -Infinity;
         shapes.forEach(s => {
-          const pad = (s.type === 'pulley' || s.type === 'arc') ? Math.max(20, Math.hypot(s.x2 - s.x1, s.y2 - s.y1)) : 35;
+          const pad = (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') ? Math.max(20, Math.hypot(s.x2 - s.x1, s.y2 - s.y1)) : 35;
           minX = Math.min(minX, s.x1 - pad, s.x2 - pad);
           minY = Math.min(minY, s.y1 - pad, s.y2 - pad);
           maxX = Math.max(maxX, s.x1 + pad, s.x2 + pad);
