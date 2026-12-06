@@ -420,7 +420,7 @@
       c.restore();
     }
 
-    // Tính tọa độ đỉnh đường cong của Cung mũi tên (dựa trên độ võng bend)
+    // Tính tọa độ đỉnh đường cong của Cung mũi tên (lơi nhẹ 0.13 đều nhau cho cả 2 chiều)
     function getArcArrowControl(s) {
       const mx = (s.x1 + s.x2) / 2;
       const my = (s.y1 + s.y2) / 2;
@@ -429,11 +429,9 @@
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
-      // Mặc định lơi nhẹ xuống dưới một góc ~22 độ
-      const bend = (s.bend !== undefined) ? s.bend : (len * 0.22);
+      const bend = (s.bend !== undefined) ? s.bend : (len * 0.13);
       const peakX = mx + nx * bend;
       const peakY = my + ny * bend;
-      // Điểm điều khiển Bezier bậc 2 để đường cong đi qua đúng peakX, peakY
       const cpx = 2 * peakX - mx;
       const cpy = 2 * peakY - my;
       return { mx, my, nx, ny, bend, peakX, peakY, cpx, cpy };
@@ -1183,7 +1181,7 @@
             obj.y2 = startY;
           }
         } else if (currentTool === 'arc_arrow') {
-          obj.bend = Math.hypot(endX - startX, endY - startY) * 0.22;
+          obj.bend = Math.hypot(endX - startX, endY - startY) * 0.13;
         }
         shapes.push(obj);
         selectedIds = new Set([obj.id]);
