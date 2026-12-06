@@ -425,7 +425,6 @@
       return type === 'arc_arrow_ccw' || type === 'arc_arrow_cw';
     }
 
-    // Tính tọa độ đỉnh đường cong của Cung mũi tên (lơi nhẹ 0.08 đều nhau cho cả 2 chiều)
     function getArcArrowControl(s) {
       const mx = (s.x1 + s.x2) / 2;
       const my = (s.y1 + s.y2) / 2;
@@ -775,7 +774,7 @@
       c.restore();
     }
 
-    // ================= TÂM XOAY & NÚM TAY CẦM XOAY (ĐƠN & NHÓM) =================
+    // ================= TÂM XOAY, 2 ĐẦU CO GIÃN & NÚM XOAY =================
 
     function getShapeBounds(s) {
       if (s.type === 'text' || s.type === 'dot') {
@@ -808,7 +807,7 @@
 
       if (selList.length === 1) {
         const s = selList[0];
-        let cx, cy, hx, hy, bendHandle = null;
+        let cx, cy, hx, hy, bendHandle = null, endHandles = null;
         if (s.type === 'text' || s.type === 'dot') {
           cx = s.x1; cy = s.y1;
           const r = s.rot || 0;
@@ -821,14 +820,19 @@
           const ang = Math.atan2(dy, dx);
           hx = cx + (len + 22) * Math.cos(ang);
           hy = cy + (len + 22) * Math.sin(ang);
+          endHandles = [{ x: s.x2, y: s.y2, which: 'end2' }];
         } else if (isArcArrowType(s.type)) {
           cx = (s.x1 + s.x2) / 2; cy = (s.y1 + s.y2) / 2;
           const ang = Math.atan2(s.y2 - cy, s.x2 - cx);
-          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 24;
+          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 26;
           hx = cx + dist * Math.cos(ang);
           hy = cy + dist * Math.sin(ang);
           const { peakX, peakY } = getArcArrowControl(s);
           bendHandle = { x: peakX, y: peakY };
+          endHandles = [
+            { x: s.x1, y: s.y1, which: 'end1' },
+            { x: s.x2, y: s.y2, which: 'end2' }
+          ];
         } else if (s.type === 'axes' || s.type === 'incline') {
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
           const r = s.rot || 0;
@@ -836,17 +840,21 @@
           const ey = s.y1 + dx * Math.sin(r) + dy * Math.cos(r);
           cx = (s.x1 + ex) / 2; cy = (s.y1 + ey) / 2;
           const ang = Math.atan2(ey - cy, ex - cx);
-          const dist = Math.hypot(ex - cx, ey - cy) + 24;
+          const dist = Math.hypot(ex - cx, ey - cy) + 26;
           hx = cx + dist * Math.cos(ang);
           hy = cy + dist * Math.sin(ang);
         } else {
           cx = (s.x1 + s.x2) / 2; cy = (s.y1 + s.y2) / 2;
           const ang = Math.atan2(s.y2 - cy, s.x2 - cx);
-          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 24;
+          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 26;
           hx = cx + dist * Math.cos(ang);
           hy = cy + dist * Math.sin(ang);
+          endHandles = [
+            { x: s.x1, y: s.y1, which: 'end1' },
+            { x: s.x2, y: s.y2, which: 'end2' }
+          ];
         }
-        return { cx, cy, hx, hy, bendHandle, box: null };
+        return { cx, cy, hx, hy, bendHandle, endHandles, box: null };
       }
 
       // Nhiều đối tượng cùng chọn
@@ -860,13 +868,13 @@
       const cy = (minY + maxY) / 2;
       const hx = cx;
       const hy = minY - 26;
-      return { cx, cy, hx, hy, bendHandle: null, box: { minX, minY, maxX, maxY } };
+      return { cx, cy, hx, hy, bendHandle: null, endHandles: null, box: { minX, minY, maxX, maxY } };
     }
 
     function drawSelectionHandles() {
       const info = getSelectionTransformInfo();
       if (!info) return;
-      const { cx, cy, hx, hy, bendHandle, box } = info;
+      const { cx, cy, hx, hy, bendHandle, endHandles, box } = info;
 
       ctx.save();
       if (box) {
@@ -888,7 +896,17 @@
       ctx.fillStyle = '#0d6efd';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx, cy, 3.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // 2 chấm xanh dương ở 2 đầu mút để thu ngắn / kéo dài
+      if (endHandles) {
+        endHandles.forEach(pt => {
+          ctx.fillStyle = '#0d6efd';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath(); ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        });
+      }
 
       // Núm chỉnh độ lơi (màu xanh lá trên đỉnh cung)
       if (bendHandle) {
@@ -1032,6 +1050,17 @@
           canvas.style.cursor = 'grabbing';
           return;
         }
+        if (info && info.endHandles) {
+          for (const pt of info.endHandles) {
+            if (Math.hypot(rawX - pt.x, rawY - pt.y) <= 10) {
+              saveHistory();
+              isDragging = true;
+              dragMode = pt.which;
+              canvas.style.cursor = 'crosshair';
+              return;
+            }
+          }
+        }
 
         const hit = findHitShape(rawX, rawY);
         if (hit) {
@@ -1094,6 +1123,8 @@
             cursorSet = 'pointer';
           } else if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
             cursorSet = 'pointer';
+          } else if (info && info.endHandles && info.endHandles.some(pt => Math.hypot(rawX - pt.x, rawY - pt.y) <= 10)) {
+            cursorSet = 'crosshair';
           } else if (findHitShape(rawX, rawY)) {
             cursorSet = 'move';
           }
@@ -1122,7 +1153,25 @@
         };
         render();
       } else if (selectedIds.size > 0) {
-        if (dragMode === 'bend') {
+        if (dragMode === 'end1') {
+          const s = shapes.find(item => selectedIds.has(item.id));
+          if (s) {
+            s.x1 = currX; s.y1 = currY;
+            if (isArcArrowType(s.type)) {
+              const dirSign = (s.type === 'arc_arrow_cw') ? -1 : 1;
+              s.bend = dirSign * Math.hypot(s.x2 - s.x1, s.y2 - s.y1) * 0.08;
+            }
+          }
+        } else if (dragMode === 'end2') {
+          const s = shapes.find(item => selectedIds.has(item.id));
+          if (s) {
+            s.x2 = currX; s.y2 = currY;
+            if (isArcArrowType(s.type)) {
+              const dirSign = (s.type === 'arc_arrow_cw') ? -1 : 1;
+              s.bend = dirSign * Math.hypot(s.x2 - s.x1, s.y2 - s.y1) * 0.08;
+            }
+          }
+        } else if (dragMode === 'bend') {
           const s = shapes.find(item => selectedIds.has(item.id));
           if (s && isArcArrowType(s.type)) {
             const mx = (s.x1 + s.x2) / 2;
