@@ -458,17 +458,18 @@
         case 'arc':
         case 'arc_arrow':
           const rArc = Math.max(12, len);
-          const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.abs(angle);
-          const startA = (s.arcSpan !== undefined) ? angle : Math.min(0, angle);
-          const endA = startA + span;
+          const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.min(Math.PI * 1.5, Math.max(0.35, Math.abs(angle)));
+          const startA = (s.arcSpan !== undefined) ? angle : (s.ccw ? angle : Math.min(0, angle));
+          const ccw = !!s.ccw;
+          const endA = ccw ? (startA - span) : (startA + span);
           c.beginPath();
-          c.arc(s.x1, s.y1, rArc, startA, endA);
+          c.arc(s.x1, s.y1, rArc, startA, endA, ccw);
           c.stroke();
 
           if (s.type === 'arc_arrow' && span > 0.05) {
             const tipX = s.x1 + rArc * Math.cos(endA);
             const tipY = s.y1 + rArc * Math.sin(endA);
-            const tangentAngle = endA + Math.PI / 2;
+            const tangentAngle = endA + (ccw ? -Math.PI / 2 : Math.PI / 2);
             drawArrowHead(
               c,
               tipX - 10 * Math.cos(tangentAngle),
@@ -1044,6 +1045,7 @@
       if (dragMode === 'create') {
         render({
           type: currentTool, x1: startX, y1: startY, x2: currX, y2: currY,
+          ccw: currX < startX,
           color: propColor.value,
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
@@ -1102,14 +1104,10 @@
         if (currentTool === 'arc' || currentTool === 'arc_arrow') {
           const a = Math.atan2(endY - startY, endX - startX);
           const dist = Math.hypot(endX - startX, endY - startY);
-          obj.arcSpan = Math.abs(a);
-          if (a < 0) {
-            obj.x2 = startX + dist * Math.cos(a);
-            obj.y2 = startY + dist * Math.sin(a);
-          } else {
-            obj.x2 = startX + dist;
-            obj.y2 = startY;
-          }
+          obj.ccw = (endX < startX);
+          obj.arcSpan = Math.min(Math.PI * 1.5, Math.max(0.35, Math.abs(a)));
+          obj.x2 = startX + dist * Math.cos(a);
+          obj.y2 = startY + dist * Math.sin(a);
         }
         shapes.push(obj);
         selectedIds = new Set([obj.id]);
