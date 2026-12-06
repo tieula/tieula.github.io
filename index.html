@@ -183,7 +183,7 @@
     <!-- Center Canvas -->
     <div class="canvas-area">
       <canvas id="canvas" width="960" height="580"></canvas>
-      <div class="status-bar" id="statusBar">Tọa độ: (0, 0) | Phím tắt: Ctrl+Z (Hoàn tác), Ctrl+D (Nhân bản), Delete (Xóa)</div>
+      <div class="status-bar" id="statusBar">Tọa độ: (0, 0) | Phím tắt: Ctrl+A (Chọn hết), Ctrl+Z (Hoàn tác), Ctrl+D (Nhân bản), Delete (Xóa)</div>
     </div>
 
     <!-- Right Properties Panel -->
@@ -252,15 +252,17 @@
     let shapes = [];
     let history = [];
     let currentTool = 'line';
-    let selectedId = null;
+    let selectedIds = new Set();
 
     let isDragging = false;
     let dragMode = null;
     let startX = 0, startY = 0;
+    let rawStartX = 0, rawStartY = 0;
     let lastMouseX = 0, lastMouseY = 0;
     let rotPivotX = 0, rotPivotY = 0;
     let rotStartAngle = 0;
-    let origShapeSnapshot = null;
+    let origShapesSnapshot = [];
+    let marqueeRect = null;
 
     const propColor = document.getElementById('propColor');
     const propDashed = document.getElementById('propDashed');
@@ -291,13 +293,18 @@
       return document.getElementById('optSnap').checked ? Math.round(val / GRID_STEP) * GRID_STEP : val;
     }
 
+    function setActiveTool(toolName) {
+      document.querySelectorAll('.tool-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.tool === toolName);
+      });
+      currentTool = toolName;
+      if (currentTool !== 'select') selectedIds.clear();
+      canvas.style.cursor = (currentTool === 'select') ? 'default' : 'crosshair';
+    }
+
     document.querySelectorAll('.tool-btn').forEach(btn => {
       btn.addEventListener('click', () => {
-        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        currentTool = btn.dataset.tool;
-        if (currentTool !== 'select') selectedId = null;
-        canvas.style.cursor = (currentTool === 'select') ? 'default' : 'crosshair';
+        setActiveTool(btn.dataset.tool);
         document.getElementById('statusBar').textContent = `Công cụ đang chọn: ${btn.textContent.trim()}`;
         render();
       });
@@ -305,17 +312,18 @@
 
     [propColor, propDashed, propWidth, propText, propVectorArrow].forEach(el => {
       el.addEventListener('input', () => {
-        if (!selectedId) return;
-        const s = shapes.find(item => item.id === selectedId);
-        if (!s) return;
+        if (selectedIds.size === 0) return;
         saveHistory();
-        s.color = propColor.value;
-        s.dashed = propDashed.value === 'true';
-        s.width = parseInt(propWidth.value) || 1;
-        if (s.type === 'text') {
-          s.text = propText.value;
-          s.hasArrow = propVectorArrow.checked;
-        }
+        shapes.forEach(s => {
+          if (!selectedIds.has(s.id)) return;
+          s.color = propColor.value;
+          s.dashed = propDashed.value === 'true';
+          s.width = parseInt(propWidth.value) || 1;
+          if (s.type === 'text') {
+            s.text = propText.value;
+            s.hasArrow = propVectorArrow.checked;
+          }
+        });
         render();
       });
     });
@@ -404,8 +412,8 @@
         c.beginPath(); c.moveTo(0, arrowY); c.lineTo(arrowEndX, arrowY); c.stroke();
         c.beginPath();
         c.moveTo(arrowEndX, arrowY);
-        c.lineTo(arrowEndX - 4, arrowY - 2.5);
-        c.lineTo(arrowEndX - 4, arrowY + 2.5);
+        c.lineTo(arrowEndX - 3, arrowY - 1.8);
+        c.lineTo(arrowEndX - 3, arrowY + 1.8);
         c.closePath(); c.fill();
       }
       c.restore();
@@ -730,50 +738,90 @@
       c.restore();
     }
 
-    // ================= TÂM XOAY & NÚM TAY CẦM XOAY =================
+    // ================= TÂM XOAY & NÚM TAY CẦM XOAY (ĐƠN & NHÓM) =================
 
-    function getShapePivotAndRotateHandle(s) {
-      let cx, cy, hx, hy;
+    function getShapeBounds(s) {
       if (s.type === 'text' || s.type === 'dot') {
-        cx = s.x1;
-        cy = s.y1;
-        const r = s.rot || 0;
-        hx = cx + 32 * Math.cos(r);
-        hy = cy + 32 * Math.sin(r);
-      } else if (s.type === 'arc' || s.type === 'pulley') {
-        cx = s.x1;
-        cy = s.y1;
-        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
-        const len = Math.max(24, Math.hypot(dx, dy));
-        const ang = Math.atan2(dy, dx);
-        hx = cx + (len + 22) * Math.cos(ang);
-        hy = cy + (len + 22) * Math.sin(ang);
-      } else if (s.type === 'axes' || s.type === 'incline') {
-        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
-        const r = s.rot || 0;
-        const cos = Math.cos(r), sin = Math.sin(r);
-        const ex = s.x1 + dx * cos - dy * sin;
-        const ey = s.y1 + dx * sin + dy * cos;
-        cx = (s.x1 + ex) / 2;
-        cy = (s.y1 + ey) / 2;
-        const ang = Math.atan2(ey - cy, ex - cx);
-        const dist = Math.hypot(ex - cx, ey - cy) + 24;
-        hx = cx + dist * Math.cos(ang);
-        hy = cy + dist * Math.sin(ang);
-      } else {
-        cx = (s.x1 + s.x2) / 2;
-        cy = (s.y1 + s.y2) / 2;
-        const ang = Math.atan2(s.y2 - cy, s.x2 - cx);
-        const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 24;
-        hx = cx + dist * Math.cos(ang);
-        hy = cy + dist * Math.sin(ang);
+        return { minX: s.x1 - 12, minY: s.y1 - 22, maxX: s.x1 + 35, maxY: s.y1 + 12 };
       }
-      return { cx, cy, hx, hy };
+      if (s.type === 'pulley' || s.type === 'arc') {
+        const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
+        return { minX: s.x1 - r, minY: s.y1 - r, maxX: s.x1 + r, maxY: s.y1 + r };
+      }
+      return {
+        minX: Math.min(s.x1, s.x2) - 8,
+        minY: Math.min(s.y1, s.y2) - 8,
+        maxX: Math.max(s.x1, s.x2) + 8,
+        maxY: Math.max(s.y1, s.y2) + 8
+      };
     }
 
-    function drawSelectionHandles(s) {
+    function getSelectionTransformInfo() {
+      const selList = shapes.filter(s => selectedIds.has(s.id));
+      if (selList.length === 0) return null;
+
+      if (selList.length === 1) {
+        const s = selList[0];
+        let cx, cy, hx, hy;
+        if (s.type === 'text' || s.type === 'dot') {
+          cx = s.x1; cy = s.y1;
+          const r = s.rot || 0;
+          hx = cx + 32 * Math.cos(r);
+          hy = cy + 32 * Math.sin(r);
+        } else if (s.type === 'arc' || s.type === 'pulley') {
+          cx = s.x1; cy = s.y1;
+          const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+          const len = Math.max(24, Math.hypot(dx, dy));
+          const ang = Math.atan2(dy, dx);
+          hx = cx + (len + 22) * Math.cos(ang);
+          hy = cy + (len + 22) * Math.sin(ang);
+        } else if (s.type === 'axes' || s.type === 'incline') {
+          const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+          const r = s.rot || 0;
+          const ex = s.x1 + dx * Math.cos(r) - dy * Math.sin(r);
+          const ey = s.y1 + dx * Math.sin(r) + dy * Math.cos(r);
+          cx = (s.x1 + ex) / 2; cy = (s.y1 + ey) / 2;
+          const ang = Math.atan2(ey - cy, ex - cx);
+          const dist = Math.hypot(ex - cx, ey - cy) + 24;
+          hx = cx + dist * Math.cos(ang);
+          hy = cy + dist * Math.sin(ang);
+        } else {
+          cx = (s.x1 + s.x2) / 2; cy = (s.y1 + s.y2) / 2;
+          const ang = Math.atan2(s.y2 - cy, s.x2 - cx);
+          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 24;
+          hx = cx + dist * Math.cos(ang);
+          hy = cy + dist * Math.sin(ang);
+        }
+        return { cx, cy, hx, hy, box: null };
+      }
+
+      // Nhiều đối tượng cùng chọn
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      selList.forEach(s => {
+        const b = getShapeBounds(s);
+        minX = Math.min(minX, b.minX); minY = Math.min(minY, b.minY);
+        maxX = Math.max(maxX, b.maxX); maxY = Math.max(maxY, b.maxY);
+      });
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      const hx = cx;
+      const hy = minY - 26;
+      return { cx, cy, hx, hy, box: { minX, minY, maxX, maxY } };
+    }
+
+    function drawSelectionHandles() {
+      const info = getSelectionTransformInfo();
+      if (!info) return;
+      const { cx, cy, hx, hy, box } = info;
+
       ctx.save();
-      const { cx, cy, hx, hy } = getShapePivotAndRotateHandle(s);
+      if (box) {
+        ctx.strokeStyle = '#0d6efd';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([5, 4]);
+        ctx.strokeRect(box.minX, box.minY, box.maxX - box.minX, box.maxY - box.minY);
+        ctx.setLineDash([]);
+      }
 
       // Đường nối tâm tới núm xoay
       ctx.strokeStyle = '#ff9900';
@@ -782,23 +830,21 @@
       ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); ctx.stroke();
       ctx.setLineDash([]);
 
-      // Tâm xoay (chấm xanh nhỏ)
+      // Tâm xoay
       ctx.fillStyle = '#0d6efd';
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      // Núm xoay màu cam (đưa chuột vào sẽ hiện bàn tay)
+      // Núm xoay màu cam
       ctx.fillStyle = '#ff9900';
       ctx.strokeStyle = '#002244';
       ctx.lineWidth = 1.8;
       ctx.beginPath(); ctx.arc(hx, hy, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-      // Biểu tượng mũi tên cong nhỏ trên núm xoay
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.4;
       ctx.beginPath(); ctx.arc(hx, hy, 3.2, -0.5, Math.PI * 1.2); ctx.stroke();
-
       ctx.restore();
     }
 
@@ -807,9 +853,17 @@
       if (document.getElementById('optShowGrid').checked) drawGrid(ctx, canvas.width, canvas.height);
       shapes.forEach(s => drawShape(ctx, s));
       if (previewShape) drawShape(ctx, previewShape);
-      if (selectedId) {
-        const sel = shapes.find(item => item.id === selectedId);
-        if (sel) drawSelectionHandles(sel);
+      if (selectedIds.size > 0) drawSelectionHandles();
+
+      if (marqueeRect) {
+        ctx.save();
+        ctx.strokeStyle = '#0d6efd';
+        ctx.fillStyle = 'rgba(13, 110, 253, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 3]);
+        ctx.fillRect(marqueeRect.x, marqueeRect.y, marqueeRect.w, marqueeRect.h);
+        ctx.strokeRect(marqueeRect.x, marqueeRect.y, marqueeRect.w, marqueeRect.h);
+        ctx.restore();
       }
     }
 
@@ -866,44 +920,58 @@
       return [cx + dx * cos - dy * sin, cy + dx * sin + dy * cos];
     }
 
+    function selectAllShapes() {
+      if (shapes.length === 0) { showToast('Bảng vẽ đang trống!'); return; }
+      setActiveTool('select');
+      selectedIds = new Set(shapes.map(s => s.id));
+      render();
+      showToast(`Đã chọn tất cả (${shapes.length} đối tượng)`);
+    }
+
     canvas.addEventListener('mousedown', (e) => {
       const rect = canvas.getBoundingClientRect();
       const rawX = e.clientX - rect.left;
       const rawY = e.clientY - rect.top;
+      rawStartX = rawX;
+      rawStartY = rawY;
       startX = snap(rawX);
       startY = snap(rawY);
       lastMouseX = startX;
       lastMouseY = startY;
 
       if (currentTool === 'select') {
-        if (selectedId) {
-          const sel = shapes.find(s => s.id === selectedId);
-          if (sel) {
-            const { cx, cy, hx, hy } = getShapePivotAndRotateHandle(sel);
-            if (Math.hypot(rawX - hx, rawY - hy) <= 11) {
-              saveHistory();
-              isDragging = true;
-              dragMode = 'rotate';
-              rotPivotX = cx;
-              rotPivotY = cy;
-              rotStartAngle = Math.atan2(rawY - cy, rawX - cx);
-              origShapeSnapshot = JSON.parse(JSON.stringify(sel));
-              canvas.style.cursor = 'grabbing';
-              return;
-            }
-          }
+        const info = getSelectionTransformInfo();
+        if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
+          saveHistory();
+          isDragging = true;
+          dragMode = 'rotate';
+          rotPivotX = info.cx;
+          rotPivotY = info.cy;
+          rotStartAngle = Math.atan2(rawY - info.cy, rawX - info.cx);
+          origShapesSnapshot = JSON.parse(JSON.stringify(shapes.filter(s => selectedIds.has(s.id))));
+          canvas.style.cursor = 'grabbing';
+          return;
         }
+
         const hit = findHitShape(rawX, rawY);
         if (hit) {
-          selectedId = hit.id;
+          if (e.shiftKey) {
+            if (selectedIds.has(hit.id)) selectedIds.delete(hit.id);
+            else selectedIds.add(hit.id);
+          } else if (!selectedIds.has(hit.id)) {
+            selectedIds = new Set([hit.id]);
+          }
           syncPropsFromShape(hit);
           saveHistory();
           isDragging = true;
           dragMode = 'move';
           canvas.style.cursor = 'move';
         } else {
-          selectedId = null;
-          canvas.style.cursor = 'default';
+          if (!e.shiftKey) selectedIds.clear();
+          isDragging = true;
+          dragMode = 'marquee';
+          marqueeRect = { x: rawX, y: rawY, w: 0, h: 0 };
+          canvas.style.cursor = 'crosshair';
         }
         render();
         return;
@@ -922,7 +990,7 @@
           dashed: false
         };
         shapes.push(obj);
-        selectedId = obj.id;
+        selectedIds = new Set([obj.id]);
         render();
         return;
       }
@@ -938,21 +1006,14 @@
       const currX = snap(rawX);
       const currY = snap(rawY);
 
-      // Đổi con trỏ chuột thành bàn tay khi đưa vào núm xoay, và mũi tên 4 chiều khi đưa vào hình
       if (!isDragging) {
         if (currentTool === 'select') {
           let cursorSet = 'default';
-          if (selectedId) {
-            const sel = shapes.find(s => s.id === selectedId);
-            if (sel) {
-              const { hx, hy } = getShapePivotAndRotateHandle(sel);
-              if (Math.hypot(rawX - hx, rawY - hy) <= 11) {
-                cursorSet = 'pointer'; // Con trỏ bàn tay chỉ vào núm xoay
-              }
-            }
-          }
-          if (cursorSet === 'default' && findHitShape(rawX, rawY)) {
-            cursorSet = 'move'; // Con trỏ di chuyển 4 chiều
+          const info = getSelectionTransformInfo();
+          if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
+            cursorSet = 'pointer';
+          } else if (findHitShape(rawX, rawY)) {
+            cursorSet = 'move';
           }
           canvas.style.cursor = cursorSet;
         } else {
@@ -960,7 +1021,7 @@
         }
       }
 
-      document.getElementById('statusBar').textContent = `Tọa độ: (${Math.round(currX)}, ${Math.round(currY)}) | Số đối tượng: ${shapes.length}`;
+      document.getElementById('statusBar').textContent = `Tọa độ: (${Math.round(currX)}, ${Math.round(currY)}) | Đang chọn: ${selectedIds.size}/${shapes.length}`;
       if (!isDragging) return;
 
       if (dragMode === 'create') {
@@ -970,29 +1031,35 @@
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         });
-      } else if (selectedId) {
-        const sel = shapes.find(s => s.id === selectedId);
-        if (!sel) return;
-
-        if (dragMode === 'rotate' && origShapeSnapshot) {
+      } else if (dragMode === 'marquee') {
+        marqueeRect = {
+          x: Math.min(rawStartX, rawX),
+          y: Math.min(rawStartY, rawY),
+          w: Math.abs(rawX - rawStartX),
+          h: Math.abs(rawY - rawStartY)
+        };
+        render();
+      } else if (selectedIds.size > 0) {
+        if (dragMode === 'rotate' && origShapesSnapshot.length > 0) {
           const curAngle = Math.atan2(rawY - rotPivotY, rawX - rotPivotX);
           const dAngle = curAngle - rotStartAngle;
 
-          if (sel.type === 'text' || sel.type === 'dot') {
-            sel.rot = (origShapeSnapshot.rot || 0) + dAngle;
-          } else if (sel.type === 'axes' || sel.type === 'incline') {
-            sel.rot = (origShapeSnapshot.rot || 0) + dAngle;
-            const [nx1, ny1] = rotatePointAround(origShapeSnapshot.x1, origShapeSnapshot.y1, rotPivotX, rotPivotY, dAngle);
-            const [nx2, ny2] = rotatePointAround(origShapeSnapshot.x2, origShapeSnapshot.y2, rotPivotX, rotPivotY, dAngle);
-            sel.x1 = nx1; sel.y1 = ny1; sel.x2 = nx2; sel.y2 = ny2;
-          } else {
-            const [nx1, ny1] = rotatePointAround(origShapeSnapshot.x1, origShapeSnapshot.y1, rotPivotX, rotPivotY, dAngle);
-            const [nx2, ny2] = rotatePointAround(origShapeSnapshot.x2, origShapeSnapshot.y2, rotPivotX, rotPivotY, dAngle);
-            sel.x1 = nx1; sel.y1 = ny1; sel.x2 = nx2; sel.y2 = ny2;
-          }
+          origShapesSnapshot.forEach(orig => {
+            const s = shapes.find(item => item.id === orig.id);
+            if (!s) return;
+            const [nx1, ny1] = rotatePointAround(orig.x1, orig.y1, rotPivotX, rotPivotY, dAngle);
+            const [nx2, ny2] = rotatePointAround(orig.x2, orig.y2, rotPivotX, rotPivotY, dAngle);
+            s.x1 = nx1; s.y1 = ny1; s.x2 = nx2; s.y2 = ny2;
+            if (s.type === 'text' || s.type === 'dot' || s.type === 'axes' || s.type === 'incline') {
+              s.rot = (orig.rot || 0) + dAngle;
+            }
+          });
         } else if (dragMode === 'move') {
           const dx = currX - lastMouseX, dy = currY - lastMouseY;
-          sel.x1 += dx; sel.y1 += dy; sel.x2 += dx; sel.y2 += dy;
+          shapes.forEach(s => {
+            if (!selectedIds.has(s.id)) return;
+            s.x1 += dx; s.y1 += dy; s.x2 += dx; s.y2 += dy;
+          });
           lastMouseX = currX; lastMouseY = currY;
         }
         render();
@@ -1028,11 +1095,23 @@
           }
         }
         shapes.push(obj);
-        selectedId = obj.id;
+        selectedIds = new Set([obj.id]);
+      } else if (dragMode === 'marquee' && marqueeRect) {
+        shapes.forEach(s => {
+          const b = getShapeBounds(s);
+          const cx = (b.minX + b.maxX) / 2;
+          const cy = (b.minY + b.maxY) / 2;
+          if (cx >= marqueeRect.x && cx <= marqueeRect.x + marqueeRect.w &&
+              cy >= marqueeRect.y && cy <= marqueeRect.y + marqueeRect.h) {
+            selectedIds.add(s.id);
+          }
+        });
+        marqueeRect = null;
       }
+
       isDragging = false;
       dragMode = null;
-      origShapeSnapshot = null;
+      origShapesSnapshot = [];
       if (currentTool === 'select') canvas.style.cursor = 'default';
       render();
     });
@@ -1044,29 +1123,31 @@
     function undo() {
       if (history.length === 0) return;
       shapes = JSON.parse(history.pop());
-      selectedId = null;
+      selectedIds.clear();
       render();
     }
 
     function duplicateSelected() {
-      if (!selectedId) { showToast('Hãy chọn 1 hình cần nhân bản trước!'); return; }
-      const orig = shapes.find(s => s.id === selectedId);
-      if (!orig) return;
+      if (selectedIds.size === 0) { showToast('Hãy chọn ít nhất 1 hình cần nhân bản!'); return; }
       saveHistory();
-      const copy = JSON.parse(JSON.stringify(orig));
-      copy.id = 'obj_' + Date.now();
-      copy.x1 += 20; copy.y1 += 20; copy.x2 += 20; copy.y2 += 20;
-      shapes.push(copy);
-      selectedId = copy.id;
+      const newIds = new Set();
+      shapes.filter(s => selectedIds.has(s.id)).forEach((orig, idx) => {
+        const copy = JSON.parse(JSON.stringify(orig));
+        copy.id = 'obj_' + Date.now() + '_' + idx;
+        copy.x1 += 20; copy.y1 += 20; copy.x2 += 20; copy.y2 += 20;
+        shapes.push(copy);
+        newIds.add(copy.id);
+      });
+      selectedIds = newIds;
       render();
       showToast('Đã nhân bản đối tượng!');
     }
 
     function deleteSelected() {
-      if (!selectedId) return;
+      if (selectedIds.size === 0) return;
       saveHistory();
-      shapes = shapes.filter(s => s.id !== selectedId);
-      selectedId = null;
+      shapes = shapes.filter(s => !selectedIds.has(s.id));
+      selectedIds.clear();
       render();
     }
 
@@ -1077,13 +1158,14 @@
       if (shapes.length === 0) return;
       saveHistory();
       shapes = [];
-      selectedId = null;
+      selectedIds.clear();
       render();
     });
 
     window.addEventListener('keydown', (e) => {
       if (document.activeElement.tagName === 'INPUT') return;
       if (e.key === 'Delete' || e.key === 'Backspace') deleteSelected();
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAllShapes(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); }
     });
