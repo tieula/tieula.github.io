@@ -420,6 +420,25 @@
       c.restore();
     }
 
+    // Tính tọa độ đỉnh đường cong của Cung mũi tên (dựa trên độ võng bend)
+    function getArcArrowControl(s) {
+      const mx = (s.x1 + s.x2) / 2;
+      const my = (s.y1 + s.y2) / 2;
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+      // Mặc định lơi nhẹ xuống dưới một góc ~22 độ
+      const bend = (s.bend !== undefined) ? s.bend : (len * 0.22);
+      const peakX = mx + nx * bend;
+      const peakY = my + ny * bend;
+      // Điểm điều khiển Bezier bậc 2 để đường cong đi qua đúng peakX, peakY
+      const cpx = 2 * peakX - mx;
+      const cpy = 2 * peakY - my;
+      return { mx, my, nx, ny, bend, peakX, peakY, cpx, cpy };
+    }
+
     // ================= MAIN SHAPE RENDERER (25 SHAPES) =================
 
     function drawShape(c, s) {
@@ -456,30 +475,25 @@
           break;
 
         case 'arc':
-        case 'arc_arrow':
           const rArc = Math.max(12, len);
-          const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.min(Math.PI * 1.5, Math.max(0.35, Math.abs(angle)));
-          const startA = (s.arcSpan !== undefined) ? angle : (s.ccw ? angle : Math.min(0, angle));
-          const ccw = !!s.ccw;
-          const endA = ccw ? (startA - span) : (startA + span);
+          const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.abs(angle);
+          const startA = (s.arcSpan !== undefined) ? angle : Math.min(0, angle);
           c.beginPath();
-          c.arc(s.x1, s.y1, rArc, startA, endA, ccw);
+          c.arc(s.x1, s.y1, rArc, startA, startA + span);
           c.stroke();
+          break;
 
-          if (s.type === 'arc_arrow' && span > 0.05) {
-            const tipX = s.x1 + rArc * Math.cos(endA);
-            const tipY = s.y1 + rArc * Math.sin(endA);
-            const tangentAngle = endA + (ccw ? -Math.PI / 2 : Math.PI / 2);
-            drawArrowHead(
-              c,
-              tipX - 10 * Math.cos(tangentAngle),
-              tipY - 10 * Math.sin(tangentAngle),
-              tipX,
-              tipY,
-              10 + s.width * 1.5
-            );
+        case 'arc_arrow': {
+          const { cpx, cpy } = getArcArrowControl(s);
+          c.beginPath();
+          c.moveTo(s.x1, s.y1);
+          c.quadraticCurveTo(cpx, cpy, s.x2, s.y2);
+          c.stroke();
+          if (len > 8) {
+            drawArrowHead(c, cpx, cpy, s.x2, s.y2, 10 + s.width * 1.5);
           }
           break;
+        }
 
         case 'wall':
         case 'mirror':
@@ -762,9 +776,18 @@
       if (s.type === 'text' || s.type === 'dot') {
         return { minX: s.x1 - 12, minY: s.y1 - 22, maxX: s.x1 + 35, maxY: s.y1 + 12 };
       }
-      if (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') {
+      if (s.type === 'pulley' || s.type === 'arc') {
         const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
         return { minX: s.x1 - r, minY: s.y1 - r, maxX: s.x1 + r, maxY: s.y1 + r };
+      }
+      if (s.type === 'arc_arrow') {
+        const { peakX, peakY } = getArcArrowControl(s);
+        return {
+          minX: Math.min(s.x1, s.x2, peakX) - 8,
+          minY: Math.min(s.y1, s.y2, peakY) - 8,
+          maxX: Math.max(s.x1, s.x2, peakX) + 8,
+          maxY: Math.max(s.y1, s.y2, peakY) + 8
+        };
       }
       return {
         minX: Math.min(s.x1, s.x2) - 8,
@@ -780,19 +803,27 @@
 
       if (selList.length === 1) {
         const s = selList[0];
-        let cx, cy, hx, hy;
+        let cx, cy, hx, hy, bendHandle = null;
         if (s.type === 'text' || s.type === 'dot') {
           cx = s.x1; cy = s.y1;
           const r = s.rot || 0;
           hx = cx + 32 * Math.cos(r);
           hy = cy + 32 * Math.sin(r);
-        } else if (s.type === 'arc' || s.type === 'arc_arrow' || s.type === 'pulley') {
+        } else if (s.type === 'arc' || s.type === 'pulley') {
           cx = s.x1; cy = s.y1;
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
           const len = Math.max(24, Math.hypot(dx, dy));
           const ang = Math.atan2(dy, dx);
           hx = cx + (len + 22) * Math.cos(ang);
           hy = cy + (len + 22) * Math.sin(ang);
+        } else if (s.type === 'arc_arrow') {
+          cx = (s.x1 + s.x2) / 2; cy = (s.y1 + s.y2) / 2;
+          const ang = Math.atan2(s.y2 - cy, s.x2 - cx);
+          const dist = Math.hypot(s.x2 - cx, s.y2 - cy) + 24;
+          hx = cx + dist * Math.cos(ang);
+          hy = cy + dist * Math.sin(ang);
+          const { peakX, peakY } = getArcArrowControl(s);
+          bendHandle = { x: peakX, y: peakY };
         } else if (s.type === 'axes' || s.type === 'incline') {
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
           const r = s.rot || 0;
@@ -810,7 +841,7 @@
           hx = cx + dist * Math.cos(ang);
           hy = cy + dist * Math.sin(ang);
         }
-        return { cx, cy, hx, hy, box: null };
+        return { cx, cy, hx, hy, bendHandle, box: null };
       }
 
       // Nhiều đối tượng cùng chọn
@@ -824,13 +855,13 @@
       const cy = (minY + maxY) / 2;
       const hx = cx;
       const hy = minY - 26;
-      return { cx, cy, hx, hy, box: { minX, minY, maxX, maxY } };
+      return { cx, cy, hx, hy, bendHandle: null, box: { minX, minY, maxX, maxY } };
     }
 
     function drawSelectionHandles() {
       const info = getSelectionTransformInfo();
       if (!info) return;
-      const { cx, cy, hx, hy, box } = info;
+      const { cx, cy, hx, hy, bendHandle, box } = info;
 
       ctx.save();
       if (box) {
@@ -853,6 +884,14 @@
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(cx, cy, 4, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+      // Núm chỉnh độ lơi (màu xanh lá trên đỉnh cung)
+      if (bendHandle) {
+        ctx.fillStyle = '#198754';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(bendHandle.x, bendHandle.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
 
       // Núm xoay màu cam
       ctx.fillStyle = '#ff9900';
@@ -905,9 +944,20 @@
           if (lx >= -5 && lx <= 55 && ly >= -24 && ly <= 10) return s;
         } else if (s.type === 'dot') {
           if (Math.hypot(mx - s.x1, my - s.y1) < 10) return s;
-        } else if (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') {
+        } else if (s.type === 'pulley' || s.type === 'arc') {
           const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
           if (Math.abs(Math.hypot(mx - s.x1, my - s.y1) - r) < 10 || Math.hypot(mx - s.x1, my - s.y1) < 10) return s;
+        } else if (s.type === 'arc_arrow') {
+          const { cpx, cpy } = getArcArrowControl(s);
+          let prevX = s.x1, prevY = s.y1;
+          for (let step = 1; step <= 12; step++) {
+            const t = step / 12;
+            const mt = 1 - t;
+            const bx = mt * mt * s.x1 + 2 * mt * t * cpx + t * t * s.x2;
+            const by = mt * mt * s.y1 + 2 * mt * t * cpy + t * t * s.y2;
+            if (distToSegment(mx, my, prevX, prevY, bx, by) < 10) return s;
+            prevX = bx; prevY = by;
+          }
         } else if (s.type === 'axes' || s.type === 'incline') {
           const r = -(s.rot || 0);
           const lx = s.x1 + (mx - s.x1) * Math.cos(r) - (my - s.y1) * Math.sin(r);
@@ -959,6 +1009,13 @@
 
       if (currentTool === 'select') {
         const info = getSelectionTransformInfo();
+        if (info && info.bendHandle && Math.hypot(rawX - info.bendHandle.x, rawY - info.bendHandle.y) <= 10) {
+          saveHistory();
+          isDragging = true;
+          dragMode = 'bend';
+          canvas.style.cursor = 'pointer';
+          return;
+        }
         if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
           saveHistory();
           isDragging = true;
@@ -1028,7 +1085,9 @@
         if (currentTool === 'select') {
           let cursorSet = 'default';
           const info = getSelectionTransformInfo();
-          if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
+          if (info && info.bendHandle && Math.hypot(rawX - info.bendHandle.x, rawY - info.bendHandle.y) <= 10) {
+            cursorSet = 'pointer';
+          } else if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
             cursorSet = 'pointer';
           } else if (findHitShape(rawX, rawY)) {
             cursorSet = 'move';
@@ -1045,7 +1104,6 @@
       if (dragMode === 'create') {
         render({
           type: currentTool, x1: startX, y1: startY, x2: currX, y2: currY,
-          ccw: currX < startX,
           color: propColor.value,
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
@@ -1059,7 +1117,19 @@
         };
         render();
       } else if (selectedIds.size > 0) {
-        if (dragMode === 'rotate' && origShapesSnapshot.length > 0) {
+        if (dragMode === 'bend') {
+          const s = shapes.find(item => selectedIds.has(item.id));
+          if (s && s.type === 'arc_arrow') {
+            const mx = (s.x1 + s.x2) / 2;
+            const my = (s.y1 + s.y2) / 2;
+            const dx = s.x2 - s.x1;
+            const dy = s.y2 - s.y1;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+            s.bend = (rawX - mx) * nx + (rawY - my) * ny;
+          }
+        } else if (dragMode === 'rotate' && origShapesSnapshot.length > 0) {
           const curAngle = Math.atan2(rawY - rotPivotY, rawX - rotPivotX);
           const dAngle = curAngle - rotStartAngle;
 
@@ -1101,13 +1171,19 @@
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         };
-        if (currentTool === 'arc' || currentTool === 'arc_arrow') {
+        if (currentTool === 'arc') {
           const a = Math.atan2(endY - startY, endX - startX);
           const dist = Math.hypot(endX - startX, endY - startY);
-          obj.ccw = (endX < startX);
-          obj.arcSpan = Math.min(Math.PI * 1.5, Math.max(0.35, Math.abs(a)));
-          obj.x2 = startX + dist * Math.cos(a);
-          obj.y2 = startY + dist * Math.sin(a);
+          obj.arcSpan = Math.abs(a);
+          if (a < 0) {
+            obj.x2 = startX + dist * Math.cos(a);
+            obj.y2 = startY + dist * Math.sin(a);
+          } else {
+            obj.x2 = startX + dist;
+            obj.y2 = startY;
+          }
+        } else if (currentTool === 'arc_arrow') {
+          obj.bend = Math.hypot(endX - startX, endY - startY) * 0.22;
         }
         shapes.push(obj);
         selectedIds = new Set([obj.id]);
@@ -1193,11 +1269,11 @@
       if (document.getElementById('optAutoCrop').checked && shapes.length > 0) {
         minX = Infinity; minY = Infinity; maxX = -Infinity; maxY = -Infinity;
         shapes.forEach(s => {
-          const pad = (s.type === 'pulley' || s.type === 'arc' || s.type === 'arc_arrow') ? Math.max(20, Math.hypot(s.x2 - s.x1, s.y2 - s.y1)) : 35;
-          minX = Math.min(minX, s.x1 - pad, s.x2 - pad);
-          minY = Math.min(minY, s.y1 - pad, s.y2 - pad);
-          maxX = Math.max(maxX, s.x1 + pad, s.x2 + pad);
-          maxY = Math.max(maxY, s.y1 + pad, s.y2 + pad);
+          const b = getShapeBounds(s);
+          minX = Math.min(minX, b.minX - 20);
+          minY = Math.min(minY, b.minY - 20);
+          maxX = Math.max(maxX, b.maxX + 20);
+          maxY = Math.max(maxY, b.maxY + 20);
         });
         minX = Math.max(0, minX); minY = Math.max(0, minY);
         maxX = Math.min(canvas.width, maxX); maxY = Math.min(canvas.height, maxY);
