@@ -173,7 +173,7 @@
           <button class="tool-btn" data-tool="battery"><span class="tool-icon">🔋</span>Nguồn (1 pin)</button>
           <button class="tool-btn" data-tool="battery_pack"><span class="tool-icon">🪫</span>Bộ nguồn</button>
           <button class="tool-btn" data-tool="resistor"><span class="tool-icon">▭</span>Điện trở (R)</button>
-          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭</span> Biến trở</button>
+          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭</span> Biến trở</button>
           <button class="tool-btn" data-tool="capacitor"><span class="tool-icon">⏸️</span>Tụ điện (C)</button>
           <button class="tool-btn" data-tool="inductor"><span class="tool-icon">➿</span>Cuộn cảm (L)</button>
           <button class="tool-btn" data-tool="bulb"><span class="tool-icon">⊗</span>Bóng đèn</button>
@@ -278,6 +278,9 @@
     let dragMode = null;
     let startX = 0, startY = 0;
     let lastMouseX = 0, lastMouseY = 0;
+    let fixedLen = 0;
+    let initialRot = 0;
+    let initialAngle = 0;
 
     const propColor = document.getElementById('propColor');
     const propDashed = document.getElementById('propDashed');
@@ -395,6 +398,8 @@
 
     function drawPhysicsLabel(c, s) {
       c.save();
+      c.translate(s.x1, s.y1);
+      if (s.rot) c.rotate(s.rot);
       c.fillStyle = s.color;
       c.strokeStyle = s.color;
       const parts = (s.text || '').split('_');
@@ -403,18 +408,18 @@
 
       c.font = 'italic bold 19px "Times New Roman", serif';
       const mainWidth = c.measureText(mainText).width;
-      c.fillText(mainText, s.x1, s.y1);
+      c.fillText(mainText, 0, 0);
 
       if (subText) {
         c.font = 'italic bold 13px "Times New Roman", serif';
-        c.fillText(subText, s.x1 + mainWidth + 1, s.y1 + 5);
+        c.fillText(subText, mainWidth + 1, 5);
       }
 
       if (s.hasArrow && mainText.length > 0) {
-        const arrowY = s.y1 - 17;
-        const arrowEndX = s.x1 + Math.max(mainWidth, 12);
+        const arrowY = -17;
+        const arrowEndX = Math.max(mainWidth, 12);
         c.lineWidth = 1.4;
-        c.beginPath(); c.moveTo(s.x1, arrowY); c.lineTo(arrowEndX, arrowY); c.stroke();
+        c.beginPath(); c.moveTo(0, arrowY); c.lineTo(arrowEndX, arrowY); c.stroke();
         c.beginPath();
         c.moveTo(arrowEndX, arrowY);
         c.lineTo(arrowEndX - 4, arrowY - 2.5);
@@ -480,15 +485,17 @@
           break;
 
         case 'incline':
+          c.translate(s.x1, s.y1);
+          if (s.rot) c.rotate(s.rot);
           c.beginPath();
-          c.moveTo(s.x1, s.y1); c.lineTo(s.x2, s.y2); c.lineTo(s.x1, s.y2);
+          c.moveTo(0, 0); c.lineTo(dx, dy); c.lineTo(0, dy);
           c.closePath(); c.stroke();
           if (Math.abs(dx) > 25 && Math.abs(dy) > 25) {
             const sq = 12, sx = dx > 0 ? 1 : -1, sy = dy > 0 ? -1 : 1;
             c.beginPath();
-            c.moveTo(s.x1 + sx * sq, s.y2);
-            c.lineTo(s.x1 + sx * sq, s.y2 + sy * sq);
-            c.lineTo(s.x1, s.y2 + sy * sq);
+            c.moveTo(sx * sq, dy);
+            c.lineTo(sx * sq, dy + sy * sq);
+            c.lineTo(0, dy + sy * sq);
             c.stroke();
           }
           break;
@@ -692,12 +699,14 @@
           break;
 
         case 'axes':
+          c.translate(s.x1, s.y1);
+          if (s.rot) c.rotate(s.rot);
           c.beginPath();
-          c.moveTo(s.x1, s.y2); c.lineTo(s.x1, s.y1);
-          c.moveTo(s.x1, s.y2); c.lineTo(s.x2, s.y2);
+          c.moveTo(0, dy); c.lineTo(0, 0);
+          c.moveTo(0, dy); c.lineTo(dx, dy);
           c.stroke();
-          drawArrowHead(c, s.x1, s.y2, s.x1, s.y1, 9);
-          drawArrowHead(c, s.x1, s.y2, s.x2, s.y2, 9);
+          drawArrowHead(c, 0, dy, 0, 0, 9);
+          drawArrowHead(c, 0, dy, dx, dy, 9);
           break;
 
         case 'wave':
@@ -737,14 +746,33 @@
       c.restore();
     }
 
+    function getShapeEndpoints(s) {
+      if (s.type === 'text' || s.type === 'dot') {
+        const r = s.rot || 0;
+        return [[s.x1, s.y1], [s.x1 + 26 * Math.cos(r), s.y1 + 26 * Math.sin(r)]];
+      }
+      if ((s.type === 'axes' || s.type === 'incline') && s.rot) {
+        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+        const cos = Math.cos(s.rot), sin = Math.sin(s.rot);
+        return [[s.x1, s.y1], [s.x1 + dx * cos - dy * sin, s.y1 + dx * sin + dy * cos]];
+      }
+      return [[s.x1, s.y1], [s.x2, s.y2]];
+    }
+
     function drawSelectionHandles(s) {
       ctx.save();
-      ctx.fillStyle = '#0d6efd';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.5;
-      const singlePoint = (s.type === 'text' || s.type === 'dot');
-      const points = singlePoint ? [[s.x1, s.y1]] : [[s.x1, s.y1], [s.x2, s.y2]];
-      points.forEach(([px, py]) => {
+      const [p1, p2] = getShapeEndpoints(s);
+      if (s.type === 'text' || s.type === 'dot') {
+        ctx.strokeStyle = '#ff9900';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.moveTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      [p1, p2].forEach(([px, py], idx) => {
+        ctx.fillStyle = (idx === 1 && (s.type === 'text' || s.type === 'dot')) ? '#ff9900' : '#0d6efd';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       });
       ctx.restore();
@@ -775,16 +803,22 @@
       for (let i = shapes.length - 1; i >= 0; i--) {
         const s = shapes[i];
         if (s.type === 'text') {
-          if (mx >= s.x1 - 5 && mx <= s.x1 + 55 && my >= s.y1 - 24 && my <= s.y1 + 10) return s;
+          const r = -(s.rot || 0);
+          const lx = (mx - s.x1) * Math.cos(r) - (my - s.y1) * Math.sin(r);
+          const ly = (mx - s.x1) * Math.sin(r) + (my - s.y1) * Math.cos(r);
+          if (lx >= -5 && lx <= 55 && ly >= -24 && ly <= 10) return s;
         } else if (s.type === 'dot') {
           if (Math.hypot(mx - s.x1, my - s.y1) < 10) return s;
         } else if (s.type === 'pulley' || s.type === 'arc') {
           const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
           if (Math.abs(Math.hypot(mx - s.x1, my - s.y1) - r) < 9 || Math.hypot(mx - s.x1, my - s.y1) < 9) return s;
         } else if (s.type === 'axes' || s.type === 'incline') {
-          if (distToSegment(mx, my, s.x1, s.y1, s.x1, s.y2) < 8 ||
-              distToSegment(mx, my, s.x1, s.y2, s.x2, s.y2) < 8 ||
-              distToSegment(mx, my, s.x1, s.y1, s.x2, s.y2) < 8) return s;
+          const r = -(s.rot || 0);
+          const lx = s.x1 + (mx - s.x1) * Math.cos(r) - (my - s.y1) * Math.sin(r);
+          const ly = s.y1 + (mx - s.x1) * Math.sin(r) + (my - s.y1) * Math.cos(r);
+          if (distToSegment(lx, ly, s.x1, s.y1, s.x1, s.y2) < 8 ||
+              distToSegment(lx, ly, s.x1, s.y2, s.x2, s.y2) < 8 ||
+              distToSegment(lx, ly, s.x1, s.y1, s.x2, s.y2) < 8) return s;
         } else {
           if (distToSegment(mx, my, s.x1, s.y1, s.x2, s.y2) < 10) return s;
         }
@@ -815,11 +849,20 @@
         if (selectedId) {
           const sel = shapes.find(s => s.id === selectedId);
           if (sel) {
-            if (Math.hypot(rawX - sel.x1, rawY - sel.y1) < 9) {
-              saveHistory(); isDragging = true; dragMode = 'handle1'; return;
+            const [p1, p2] = getShapeEndpoints(sel);
+            if (Math.hypot(rawX - p1[0], rawY - p1[1]) < 9) {
+              saveHistory(); isDragging = true; dragMode = 'rotate1';
+              fixedLen = Math.hypot(sel.x2 - sel.x1, sel.y2 - sel.y1);
+              initialRot = sel.rot || 0;
+              initialAngle = Math.atan2(rawY - sel.y2, rawX - sel.x2);
+              return;
             }
-            if (sel.type !== 'text' && sel.type !== 'dot' && Math.hypot(rawX - sel.x2, rawY - sel.y2) < 9) {
-              saveHistory(); isDragging = true; dragMode = 'handle2'; return;
+            if (Math.hypot(rawX - p2[0], rawY - p2[1]) < 9) {
+              saveHistory(); isDragging = true; dragMode = 'rotate2';
+              fixedLen = Math.hypot(sel.x2 - sel.x1, sel.y2 - sel.y1);
+              initialRot = sel.rot || 0;
+              initialAngle = Math.atan2(rawY - sel.y1, rawX - sel.x1);
+              return;
             }
           }
         }
@@ -879,9 +922,31 @@
       } else if (selectedId) {
         const sel = shapes.find(s => s.id === selectedId);
         if (!sel) return;
-        if (dragMode === 'handle1') { sel.x1 = currX; sel.y1 = currY; }
-        else if (dragMode === 'handle2') { sel.x2 = currX; sel.y2 = currY; }
-        else if (dragMode === 'move') {
+        if (dragMode === 'rotate1') {
+          if (sel.type === 'text' || sel.type === 'dot') {
+            const dx = currX - lastMouseX, dy = currY - lastMouseY;
+            sel.x1 += dx; sel.y1 += dy; sel.x2 += dx; sel.y2 += dy;
+            lastMouseX = currX; lastMouseY = currY;
+          } else if (sel.type === 'axes' || sel.type === 'incline') {
+            const curA = Math.atan2(rawY - sel.y2, rawX - sel.x2);
+            sel.rot = initialRot + (curA - initialAngle);
+          } else {
+            const ang = Math.atan2(rawY - sel.y2, rawX - sel.x2);
+            sel.x1 = sel.x2 + fixedLen * Math.cos(ang);
+            sel.y1 = sel.y2 + fixedLen * Math.sin(ang);
+          }
+        } else if (dragMode === 'rotate2') {
+          if (sel.type === 'text' || sel.type === 'dot') {
+            sel.rot = Math.atan2(rawY - sel.y1, rawX - sel.x1);
+          } else if (sel.type === 'axes' || sel.type === 'incline') {
+            const curA = Math.atan2(rawY - sel.y1, rawX - sel.x1);
+            sel.rot = initialRot + (curA - initialAngle);
+          } else {
+            const ang = Math.atan2(rawY - sel.y1, rawX - sel.x1);
+            sel.x2 = sel.x1 + fixedLen * Math.cos(ang);
+            sel.y2 = sel.y1 + fixedLen * Math.sin(ang);
+          }
+        } else if (dragMode === 'move') {
           const dx = currX - lastMouseX, dy = currY - lastMouseY;
           sel.x1 += dx; sel.y1 += dy; sel.x2 += dx; sel.y2 += dy;
           lastMouseX = currX; lastMouseY = currY;
