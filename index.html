@@ -99,31 +99,12 @@
     }
     .sym-btn:hover { background: #dee2e6; }
 
-    /* Copyright Box */
-    .copyright-box {
-      margin-top: auto;
-      background: var(--navy-dark);
-      color: #ffffff;
-      padding: 10px 8px;
-      border-radius: 5px;
-      border-top: 3px solid var(--orange-accent);
-      text-align: center;
-      font-size: 12px;
-      line-height: 1.5;
-    }
-    .copyright-box .author {
-      color: var(--orange-accent);
-      font-weight: 700;
-      font-size: 12.5px;
-    }
-
     .toast {
       position: fixed; top: 50px; right: 20px; background: #198754; color: white;
       padding: 9px 15px; border-radius: 5px; font-size: 13px; font-weight: 600;
       box-shadow: 0 4px 12px rgba(0,0,0,0.2); opacity: 0; transition: 0.25s; pointer-events: none; z-index: 999;
     }
     .toast.show { opacity: 1; }
-    .copyright-box { display: none !important; }
   </style>
 </head>
 <body>
@@ -258,7 +239,6 @@
           <input type="checkbox" id="optTransparent"> Nền trong suốt (Transparent)
         </label>
       </div>
-
     </div>
   </div>
 
@@ -466,8 +446,10 @@
 
         case 'arc':
           const rArc = Math.max(12, len);
+          const span = (s.arcSpan !== undefined) ? s.arcSpan : Math.abs(angle);
+          const startA = (s.arcSpan !== undefined) ? angle : Math.min(0, angle);
           c.beginPath();
-          c.arc(s.x1, s.y1, rArc, Math.min(0, angle), Math.max(0, angle));
+          c.arc(s.x1, s.y1, rArc, startA, startA + span);
           c.stroke();
           break;
 
@@ -850,14 +832,14 @@
           const sel = shapes.find(s => s.id === selectedId);
           if (sel) {
             const [p1, p2] = getShapeEndpoints(sel);
-            if (Math.hypot(rawX - p1[0], rawY - p1[1]) < 9) {
+            if (Math.hypot(rawX - p1[0], rawY - p1[1]) < 10) {
               saveHistory(); isDragging = true; dragMode = 'rotate1';
               fixedLen = Math.hypot(sel.x2 - sel.x1, sel.y2 - sel.y1);
               initialRot = sel.rot || 0;
               initialAngle = Math.atan2(rawY - sel.y2, rawX - sel.x2);
               return;
             }
-            if (Math.hypot(rawX - p2[0], rawY - p2[1]) < 9) {
+            if (Math.hypot(rawX - p2[0], rawY - p2[1]) < 10) {
               saveHistory(); isDragging = true; dragMode = 'rotate2';
               fixedLen = Math.hypot(sel.x2 - sel.x1, sel.y2 - sel.y1);
               initialRot = sel.rot || 0;
@@ -909,7 +891,7 @@
       const currX = snap(rawX);
       const currY = snap(rawY);
 
-      document.getElementById('statusBar').textContent = `Tọa độ: (${currX}, ${currY}) | Số đối tượng: ${shapes.length}`;
+      document.getElementById('statusBar').textContent = `Tọa độ: (${Math.round(currX)}, ${Math.round(currY)}) | Số đối tượng: ${shapes.length}`;
       if (!isDragging) return;
 
       if (dragMode === 'create') {
@@ -971,6 +953,17 @@
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         };
+        if (currentTool === 'arc') {
+          const a = Math.atan2(endY - startY, endX - startX);
+          obj.arcSpan = Math.abs(a);
+          if (a < 0) {
+            obj.x2 = startX + Math.hypot(endX - startX, endY - startY) * Math.cos(a);
+            obj.y2 = startY + Math.hypot(endX - startX, endY - startY) * Math.sin(a);
+          } else {
+            obj.x2 = startX + Math.hypot(endX - startX, endY - startY);
+            obj.y2 = startY;
+          }
+        }
         shapes.push(obj);
         selectedId = obj.id;
       }
