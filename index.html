@@ -77,14 +77,6 @@
       padding: 4px 10px; border-radius: 4px; font-size: 12px; color: #444;
       border: 1px solid #ddd; pointer-events: none;
     }
-    .visit-counter {
-      position: absolute; bottom: 8px; right: 16px; background: var(--navy-dark);
-      color: #ffffff; padding: 4px 11px; border-radius: 4px; font-size: 12px;
-      border: 1px solid var(--orange-accent); pointer-events: none;
-      display: flex; align-items: center; gap: 5px;
-      box-shadow: 0 2px 6px rgba(0,0,0,0.12);
-    }
-    .visit-counter strong { color: var(--orange-accent); font-size: 12.5px; }
 
     /* Right Properties Panel */
     .prop-panel {
@@ -106,6 +98,14 @@
       padding: 2px 6px; cursor: pointer; font-family: "Times New Roman", serif; font-size: 13px;
     }
     .sym-btn:hover { background: #dee2e6; }
+
+    .visit-counter {
+      margin-top: auto; background: var(--navy-dark);
+      color: #ffffff; padding: 6px 10px; border-radius: 4px; font-size: 12px;
+      border: 1px solid var(--orange-accent);
+      display: flex; align-items: center; justify-content: center; gap: 5px;
+    }
+    .visit-counter strong { color: var(--orange-accent); font-size: 12.5px; }
 
     .toast {
       position: fixed; top: 50px; right: 20px; background: #198754; color: white;
@@ -194,9 +194,6 @@
     <div class="canvas-area">
       <canvas id="canvas" width="960" height="580"></canvas>
       <div class="status-bar" id="statusBar">Tọa độ: (0, 0) | Phím tắt: Ctrl+A (Chọn hết), Ctrl+Z (Hoàn tác), Ctrl+D (Nhân bản), Delete (Xóa)</div>
-      <div class="visit-counter" title="Tổng số lượt truy cập ứng dụng">
-        👁️ Lượt truy cập: <strong id="visitCount">...</strong>
-      </div>
     </div>
 
     <!-- Right Properties Panel -->
@@ -252,6 +249,10 @@
           <input type="checkbox" id="optTransparent"> Nền trong suốt (Transparent)
         </label>
       </div>
+
+      <div class="visit-counter" title="Tổng số lượt truy cập ứng dụng">
+        👁️ Lượt truy cập: <strong id="visitCount">...</strong>
+      </div>
     </div>
   </div>
 
@@ -283,7 +284,6 @@
     const propText = document.getElementById('propText');
     const propVectorArrow = document.getElementById('propVectorArrow');
 
-    // ================= BỘ ĐẾM LƯỢT TRUY CẬP =================
     (async function initVisitCounter() {
       const countEl = document.getElementById('visitCount');
       const localKey = 'physdraw_tieula_visits';
