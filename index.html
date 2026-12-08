@@ -69,7 +69,7 @@
       position: relative; overflow: auto; padding: 15px;
     }
     canvas {
-      background: white; box-shadow: 0 4px 16px rgba(0,0,0,0.12); 
+      background: white; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
       border: 1px solid #bcc3cc; cursor: crosshair;
     }
     .status-bar {
@@ -164,7 +164,7 @@
           <button class="tool-btn" data-tool="battery"><span class="tool-icon">🔋</span>Nguồn (1 pin)</button>
           <button class="tool-btn" data-tool="battery_pack"><span class="tool-icon">🪫</span>Bộ nguồn</button>
           <button class="tool-btn" data-tool="resistor"><span class="tool-icon">▭</span>Điện trở (R)</button>
-          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭&nbsp;&nbsp;</span>Biến trở</button>
+          <button class="tool-btn" data-tool="rheostat"><span class="tool-icon">↗▭</span> Biến trở</button>
           <button class="tool-btn" data-tool="capacitor"><span class="tool-icon">⏸️</span>Tụ điện (C)</button>
           <button class="tool-btn" data-tool="inductor"><span class="tool-icon">➿</span>Cuộn cảm (L)</button>
           <button class="tool-btn" data-tool="bulb"><span class="tool-icon">⊗</span>Bóng đèn</button>
@@ -791,11 +791,16 @@
           c.translate(s.x1, s.y1);
           c.rotate(angle);
           const wAmp = Math.max(2, Number(s.amp) || 22);
-          const cycles = Math.max(1, Math.round(len / 80));
+          const waveLen = s.waveLen || 80;
+          const phase = s.phase || 0;
           c.beginPath();
-          for (let x = 0; x <= len; x += 2) {
-            const y = -wAmp * Math.sin((x / Math.max(1, len)) * cycles * Math.PI * 2);
+          for (let x = 0; x <= len; x += 1.5) {
+            const y = -wAmp * Math.sin((x / waveLen) * Math.PI * 2 + phase);
             if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
+          }
+          if (len > 0) {
+            const yEnd = -wAmp * Math.sin((len / waveLen) * Math.PI * 2 + phase);
+            c.lineTo(len, yEnd);
           }
           c.stroke();
           break;
@@ -905,8 +910,10 @@
           const len = Math.hypot(dx, dy);
           const ang = Math.atan2(dy, dx);
           const amp = Math.max(2, Number(s.amp) || 22);
-          const cycles = Math.max(1, Math.round(len / 80));
-          const crestX = len / (4 * cycles);
+          const waveLen = s.waveLen || 80;
+          const phase = s.phase || 0;
+          let crestX = (((Math.PI / 2 - phase) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)) * waveLen / (Math.PI * 2);
+          if (crestX > len) crestX = len / 2;
           const baseX = s.x1 + crestX * Math.cos(ang);
           const baseY = s.y1 + crestX * Math.sin(ang);
           waveAmpHandle = {
@@ -1266,8 +1273,10 @@
             const nx = -dy / len;
             const ny = dx / len;
             const ang = Math.atan2(dy, dx);
-            const cycles = Math.max(1, Math.round(len / 80));
-            const crestX = len / (4 * cycles);
+            const waveLen = s.waveLen || 80;
+            const phase = s.phase || 0;
+            let crestX = (((Math.PI / 2 - phase) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)) * waveLen / (Math.PI * 2);
+            if (crestX > len) crestX = len / 2;
             const baseX = s.x1 + crestX * Math.cos(ang);
             const baseY = s.y1 + crestX * Math.sin(ang);
             const signed = (rawX - baseX) * nx + (rawY - baseY) * ny;
@@ -1276,6 +1285,14 @@
         } else if (dragMode === 'end1') {
           const s = shapes.find(item => selectedIds.has(item.id));
           if (s) {
+            if (s.type === 'wave') {
+              const waveLen = s.waveLen || 80;
+              const ux = s.x2 - s.x1;
+              const uy = s.y2 - s.y1;
+              const oldLen = Math.hypot(ux, uy) || 1;
+              const shift = ((currX - s.x1) * ux + (currY - s.y1) * uy) / oldLen;
+              s.phase = (s.phase || 0) + (shift / waveLen) * Math.PI * 2;
+            }
             s.x1 = currX; s.y1 = currY;
             if (isArcArrowType(s.type)) {
               const dirSign = (s.type === 'arc_arrow_cw') ? -1 : 1;
@@ -1347,6 +1364,8 @@
         };
         if (currentTool === 'wave') {
           obj.amp = 22;
+          obj.waveLen = 80;
+          obj.phase = 0;
         } else if (currentTool === 'arc') {
           const a = Math.atan2(endY - startY, endX - startX);
           const dist = Math.hypot(endX - startX, endY - startY);
