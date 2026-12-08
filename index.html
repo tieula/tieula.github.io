@@ -284,21 +284,42 @@
     const propText = document.getElementById('propText');
     const propVectorArrow = document.getElementById('propVectorArrow');
 
-    (async function initVisitCounter() {
+    // ================= BỘ ĐẾM LƯỢT TRUY CẬP GOOGLE APPS SCRIPT =================
+    (function initVisitCounter() {
       const countEl = document.getElementById('visitCount');
-      const localKey = 'physdraw_tieula_visits';
-      let localCount = parseInt(localStorage.getItem(localKey) || '0', 10) + 1;
-      localStorage.setItem(localKey, String(localCount));
+      const endpoint = 'https://script.google.com/macros/s/AKfycbzgAU0vnOHz3pnZ377HUhm9e3CG0iSXbsVAhznXCnob-b8Jxz4UNpIJIkkN9Eh98sDUVw/exec';
+      const callbackName = 'physdrawVisitCallback';
+      let finished = false;
 
-      try {
-        const res = await fetch('https://api.counterapi.dev/v1/tieula-thpt/physdraw-v2/up');
-        if (!res.ok) throw new Error('Network error');
-        const data = await res.json();
-        const total = (data && typeof data.count === 'number') ? data.count : localCount;
-        countEl.textContent = total.toLocaleString('vi-VN');
-      } catch (e) {
-        countEl.textContent = localCount.toLocaleString('vi-VN');
+      function finish(message) {
+        if (finished) return;
+        finished = true;
+        countEl.textContent = message;
+        if (window.physdrawVisitScript) {
+          window.physdrawVisitScript.remove();
+          window.physdrawVisitScript = null;
+        }
+        delete window[callbackName];
       }
+
+      // JSONP giúp nhận dữ liệu từ Apps Script mà không cần mở CORS.
+      window[callbackName] = function(data) {
+        if (data && Number.isFinite(Number(data.count))) {
+          finish(Number(data.count).toLocaleString('vi-VN'));
+        } else {
+          finish('Không tải được');
+        }
+      };
+
+      const script = document.createElement('script');
+      window.physdrawVisitScript = script;
+      script.src = endpoint + '?callback=' + callbackName + '&_=' + Date.now();
+      script.async = true;
+      script.onerror = function() { finish('Không tải được'); };
+      document.head.appendChild(script);
+
+      // Không để giao diện chờ vô hạn nếu Google Apps Script không phản hồi.
+      setTimeout(function() { finish('Không tải được'); }, 15000);
     })();
 
     document.querySelectorAll('.sym-btn').forEach(btn => {
