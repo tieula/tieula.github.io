@@ -787,18 +787,19 @@
           drawArrowHead(c, 0, dy, dx, dy, 9);
           break;
 
-        case 'wave':
+        case 'wave': {
           c.translate(s.x1, s.y1);
           c.rotate(angle);
-          const wAmp = 22;
+          const wAmp = Math.max(2, Number(s.amp) || 22);
           const cycles = Math.max(1, Math.round(len / 80));
           c.beginPath();
           for (let x = 0; x <= len; x += 2) {
-            const y = -wAmp * Math.sin((x / len) * cycles * Math.PI * 2);
+            const y = -wAmp * Math.sin((x / Math.max(1, len)) * cycles * Math.PI * 2);
             if (x === 0) c.moveTo(x, y); else c.lineTo(x, y);
           }
           c.stroke();
           break;
+        }
 
         case 'cylinder':
           c.translate(s.x1, s.y1);
@@ -834,6 +835,22 @@
         const r = Math.max(12, Math.hypot(s.x2 - s.x1, s.y2 - s.y1));
         return { minX: s.x1 - r, minY: s.y1 - r, maxX: s.x1 + r, maxY: s.y1 + r };
       }
+      if (s.type === 'wave') {
+        const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+        const len = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        const amp = Math.max(2, Number(s.amp) || 22);
+        const corners = [[0, -amp], [0, amp], [len, -amp], [len, amp]].map(([x, y]) => ({
+          x: s.x1 + x * Math.cos(angle) - y * Math.sin(angle),
+          y: s.y1 + x * Math.sin(angle) + y * Math.cos(angle)
+        }));
+        return {
+          minX: Math.min(...corners.map(pt => pt.x)) - 8,
+          minY: Math.min(...corners.map(pt => pt.y)) - 8,
+          maxX: Math.max(...corners.map(pt => pt.x)) + 8,
+          maxY: Math.max(...corners.map(pt => pt.y)) + 8
+        };
+      }
       if (isArcArrowType(s.type)) {
         const { peakX, peakY } = getArcArrowControl(s);
         return {
@@ -857,7 +874,7 @@
 
       if (selList.length === 1) {
         const s = selList[0];
-        let cx, cy, hx, hy, bendHandle = null, endHandles = null;
+        let cx, cy, hx, hy, bendHandle = null, waveAmpHandle = null, endHandles = null;
         if (s.type === 'text' || s.type === 'dot') {
           cx = s.x1; cy = s.y1;
           const r = s.rot || 0;
@@ -883,6 +900,27 @@
             { x: s.x1, y: s.y1, which: 'end1' },
             { x: s.x2, y: s.y2, which: 'end2' }
           ];
+        } else if (s.type === 'wave') {
+          const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+          const len = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const amp = Math.max(2, Number(s.amp) || 22);
+          const cycles = Math.max(1, Math.round(len / 80));
+          const crestX = len / (4 * cycles);
+          const baseX = s.x1 + crestX * Math.cos(ang);
+          const baseY = s.y1 + crestX * Math.sin(ang);
+          waveAmpHandle = {
+            x: baseX + amp * Math.sin(ang),
+            y: baseY - amp * Math.cos(ang)
+          };
+          cx = (s.x1 + s.x2) / 2; cy = (s.y1 + s.y2) / 2;
+          const dist = len / 2 + 26;
+          hx = cx + dist * Math.cos(ang);
+          hy = cy + dist * Math.sin(ang);
+          endHandles = [
+            { x: s.x1, y: s.y1, which: 'end1' },
+            { x: s.x2, y: s.y2, which: 'end2' }
+          ];
         } else if (s.type === 'axes' || s.type === 'incline') {
           const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
           const r = s.rot || 0;
@@ -904,7 +942,7 @@
             { x: s.x2, y: s.y2, which: 'end2' }
           ];
         }
-        return { cx, cy, hx, hy, bendHandle, endHandles, box: null };
+        return { cx, cy, hx, hy, bendHandle, waveAmpHandle, endHandles, box: null };
       }
 
       // Nhiều đối tượng cùng chọn
@@ -924,7 +962,7 @@
     function drawSelectionHandles() {
       const info = getSelectionTransformInfo();
       if (!info) return;
-      const { cx, cy, hx, hy, bendHandle, endHandles, box } = info;
+      const { cx, cy, hx, hy, bendHandle, waveAmpHandle, endHandles, box } = info;
 
       ctx.save();
       if (box) {
@@ -964,6 +1002,14 @@
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.8;
         ctx.beginPath(); ctx.arc(bendHandle.x, bendHandle.y, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+
+      // Núm chỉnh biên độ sóng sin (màu tím)
+      if (waveAmpHandle) {
+        ctx.fillStyle = '#a855f7';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.arc(waveAmpHandle.x, waveAmpHandle.y, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
 
       // Núm xoay màu cam
@@ -1082,6 +1128,13 @@
 
       if (currentTool === 'select') {
         const info = getSelectionTransformInfo();
+        if (info && info.waveAmpHandle && Math.hypot(rawX - info.waveAmpHandle.x, rawY - info.waveAmpHandle.y) <= 11) {
+          saveHistory();
+          isDragging = true;
+          dragMode = 'waveAmp';
+          canvas.style.cursor = 'ns-resize';
+          return;
+        }
         if (info && info.bendHandle && Math.hypot(rawX - info.bendHandle.x, rawY - info.bendHandle.y) <= 10) {
           saveHistory();
           isDragging = true;
@@ -1169,7 +1222,9 @@
         if (currentTool === 'select') {
           let cursorSet = 'default';
           const info = getSelectionTransformInfo();
-          if (info && info.bendHandle && Math.hypot(rawX - info.bendHandle.x, rawY - info.bendHandle.y) <= 10) {
+          if (info && info.waveAmpHandle && Math.hypot(rawX - info.waveAmpHandle.x, rawY - info.waveAmpHandle.y) <= 11) {
+            cursorSet = 'ns-resize';
+          } else if (info && info.bendHandle && Math.hypot(rawX - info.bendHandle.x, rawY - info.bendHandle.y) <= 10) {
             cursorSet = 'pointer';
           } else if (info && Math.hypot(rawX - info.hx, rawY - info.hy) <= 11) {
             cursorSet = 'pointer';
@@ -1203,7 +1258,22 @@
         };
         render();
       } else if (selectedIds.size > 0) {
-        if (dragMode === 'end1') {
+        if (dragMode === 'waveAmp') {
+          const s = shapes.find(item => selectedIds.has(item.id) && item.type === 'wave');
+          if (s) {
+            const dx = s.x2 - s.x1, dy = s.y2 - s.y1;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+            const ang = Math.atan2(dy, dx);
+            const cycles = Math.max(1, Math.round(len / 80));
+            const crestX = len / (4 * cycles);
+            const baseX = s.x1 + crestX * Math.cos(ang);
+            const baseY = s.y1 + crestX * Math.sin(ang);
+            const signed = (rawX - baseX) * nx + (rawY - baseY) * ny;
+            s.amp = Math.max(2, Math.min(250, Math.abs(signed)));
+          }
+        } else if (dragMode === 'end1') {
           const s = shapes.find(item => selectedIds.has(item.id));
           if (s) {
             s.x1 = currX; s.y1 = currY;
@@ -1275,7 +1345,9 @@
           width: parseInt(propWidth.value) || 1,
           dashed: propDashed.value === 'true'
         };
-        if (currentTool === 'arc') {
+        if (currentTool === 'wave') {
+          obj.amp = 22;
+        } else if (currentTool === 'arc') {
           const a = Math.atan2(endY - startY, endX - startX);
           const dist = Math.hypot(endX - startX, endY - startY);
           obj.arcSpan = Math.abs(a);
